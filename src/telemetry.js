@@ -200,8 +200,8 @@ function collectClaudeTelemetry({ claudeDir, cutoffMs, cwdFilter }) {
   if (!fs.existsSync(claudeDir)) return { available: false, reason: `Claude projects dir not found: ${claudeDir}`, sessions: [] };
   const files = walkJsonlFiles(claudeDir);
   const filterLower = cwdFilter ? cwdFilter.toLowerCase() : "";
-  const filterEncoded = filterLower ? filterLower.replace(/[:\\/]+/g, "-").replace(/^-+|-+$/g, "") : "";
-  const filterBase = filterLower ? path.basename(filterLower.replace(/[\\/]+$/, "")) : "";
+  const filterEncoded = filterLower ? filterLower.replace(/[:\\/]/g, "-").replace(/^-+|-+$/g, "") : "";
+  const filterBase = filterLower ? (filterLower.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "") : "";
   const sessions = [];
   for (const file of files) {
     let stat;
