@@ -23,7 +23,8 @@
     "scan": "node ./bin/vibe-coding-analytics.js scan",
     "init": "node ./bin/vibe-coding-analytics.js init",
     "evolve": "node ./bin/vibe-coding-analytics.js evolve",
-    "lint": "node --check ./src/cli.js && node --check ./bin/vibe-coding-analytics.js && node --check ./scripts/validate-architecture.js && node --check ./test/cli.test.js",
+    "telemetry": "node ./bin/vibe-coding-analytics.js telemetry",
+    "lint": "node --check ./src/cli.js && node --check ./src/telemetry.js && node --check ./src/context-hygiene.js && node --check ./bin/vibe-coding-analytics.js && node --check ./scripts/validate-architecture.js && node --check ./test/cli.test.js && node --check ./test/telemetry.test.js && node --check ./test/context-hygiene.test.js",
     "test": "node --test",
     "validate": "npm run lint && npm test && node ./scripts/validate-architecture.js",
     "ci": "npm run validate"

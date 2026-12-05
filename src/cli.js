@@ -2,8 +2,10 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { execSync, spawnSync } from "node:child_process";
+import { analyzeContextHygiene, detectImportBoundarySensor, detectMultiHostDangerGuard } from "./context-hygiene.js";
+import { collectTelemetry, formatTelemetryReport } from "./telemetry.js";
 
-const COMMANDS = new Set(["init", "analytics", "scan", "evolve", "help"]);
+const COMMANDS = new Set(["init", "analytics", "scan", "evolve", "telemetry", "help"]);
 
 export async function runCli(argv) {
   if (argv.includes("--version") || argv.includes("-V")) {
@@ -19,6 +21,22 @@ export async function runCli(argv) {
 
   if (command === "help") {
     printHelp();
+    return;
+  }
+
+  if (command === "telemetry") {
+    const cwdFilter = options.all ? "" : (options.cwd || path.basename(process.cwd()));
+    const report = await collectTelemetry({
+      source: options.source,
+      days: options.days,
+      cwdFilter,
+      top: options.top,
+      includeSubagents: options.includeSubagents,
+      ...(options.db ? { dbPath: options.db } : {}),
+      ...(options.claudeDir ? { claudeDir: options.claudeDir } : {}),
+    });
+    if (options.format === "json") console.log(JSON.stringify(report, null, 2));
+    else console.log(formatTelemetryReport(report));
     return;
   }
 
@@ -64,7 +82,10 @@ export function analyzeForTest(cwd) {
 }
 
 export function parseOptions(args) {
-  const options = { write: false, cwd: null, format: "text", ciFailures: false, tools: null };
+  const options = {
+    write: false, cwd: null, format: "text", ciFailures: false, tools: null,
+    days: 7, source: "auto", top: 5, db: null, claudeDir: null, includeSubagents: false, all: false,
+  };
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i];
     if (arg === "--write") options.write = true;
@@ -72,6 +93,13 @@ export function parseOptions(args) {
     if (arg === "--cwd") options.cwd = args[++i];
     if (arg === "--format") options.format = args[++i] || "text";
     if (arg === "--ci-failures") options.ciFailures = true;
+    if (arg === "--days") options.days = Number.parseInt(args[++i], 10) || 7;
+    if (arg === "--source") options.source = args[++i] || "auto";
+    if (arg === "--top") options.top = Number.parseInt(args[++i], 10) || 5;
+    if (arg === "--db") options.db = args[++i] || null;
+    if (arg === "--claude-dir") options.claudeDir = args[++i] || null;
+    if (arg === "--include-subagents") options.includeSubagents = true;
+    if (arg === "--all") options.all = true;
   }
   return options;
 }
@@ -112,10 +140,13 @@ function analyzeProject(cwd) {
   // but inapplicable would otherwise inflate the score — a perverse incentive).
   const hooksPresent = hooks.postToolUseLint && hooks.postToolUseFormat;
   const hooksNa = !isClaude || (!hasFormatters && !hooksPresent);
-  const guardNa = !isClaude;
+  const multiHostGuard = detectMultiHostDangerGuard(cwd, allFiles);
+  const guardNa = !isClaude && !multiHostGuard.present;
   // Entry-level completeness: every scaffolded default must already be present.
   // See denyGuardIsComplete for why family-level coverage was too coarse.
   const permissionsDeny = denyGuardIsComplete({ files: allFiles, packageJson, roots });
+  const contextHygiene = analyzeContextHygiene(cwd, allFiles);
+  const importBoundary = detectImportBoundarySensor(cwd, allFiles);
   const checks = [
     check(
       "Project facts",
@@ -203,12 +234,14 @@ function analyzeProject(cwd) {
     ),
     check(
       "Dangerous-command guard",
-      guardNa || permissionsDeny,
+      guardNa || permissionsDeny || multiHostGuard.present,
       guardNa
         ? "N/A — not a Claude Code project (no CLAUDE.md / .claude/settings*.json). permissions.deny is a Claude Code settings mechanism."
-        : "Add .claude/settings.local.json permissions.deny for irreversible commands (rm -rf, git push -f, git reset --hard, mkfs, dd, DROP TABLE) so agents cannot run them. (vca init --write scaffolds a default list.)",
+        : multiHostGuard.present && !permissionsDeny
+          ? `Covered by repository gate(s): ${multiHostGuard.mechanisms.join(", ")}.`
+          : "Add .claude/settings.local.json permissions.deny for irreversible commands (rm -rf, git push -f, git reset --hard, mkfs, dd, DROP TABLE) so agents cannot run them. (vca init --write scaffolds a default list.)",
       guardNa,
-      { coveredFamilies: hooks.coveredDenyFamilies },
+      { coveredFamilies: hooks.coveredDenyFamilies, multiHostMechanisms: multiHostGuard.mechanisms },
     ),
     check(
       "Deploy hooks",
@@ -263,6 +296,17 @@ function analyzeProject(cwd) {
         ? "Keep config/declaration files (env.d.ts, tsconfig.json, AGENTS.md) git-tracked; a broad gitignore rule (*.d.ts, *.env) silently drops them from CI checkouts."
         : `These harness files exist on disk but are NOT git-tracked -- remove the matching .gitignore rule (or 'git add -f'): ${untrackedHarness.join(", ")}`,
     ),
+    check(
+      "Context hygiene",
+      contextHygiene.ok,
+      contextHygiene.action,
+      false,
+      {
+        oversizedDocs: contextHygiene.oversizedDocs,
+        bloatedInstructions: contextHygiene.bloatedInstructions,
+        activeDocsCount: contextHygiene.activeDocsCount,
+      },
+    ),
   ];
 
   enrichDepth(checks, { allFiles, roots, filesByRoot, decisionSteering });
@@ -288,7 +332,7 @@ function analyzeProject(cwd) {
     if (c.ok) earned += w;
   }
   const score = total === 0 ? 100 : Math.round((earned / total) * 100);
-  const warnings = detectWarnings(checks);
+  const warnings = detectWarnings(checks, { importBoundary });
   const allowedDangerous = allowedDangerousWithoutDeny({ roots });
   if (allowedDangerous.length) {
     const fams = [...new Set(allowedDangerous.map((h) => h.family))].join(", ");
@@ -297,11 +341,11 @@ function analyzeProject(cwd) {
       message: `permissions.allow entries span irreversible-command families (${fams}) with no matching deny; Claude Code deny overrides allow, so narrow them or add deny entries: ${allowedDangerous.map((h) => h.entry).join(", ")}`,
     });
   }
-  return { cwd, shape, roots, files: allFiles, packageJson, scripts, workspaceScripts, dirScripts, checks, score, warnings, untrackedHarness };
+  return { cwd, shape, roots, files: allFiles, packageJson, scripts, workspaceScripts, dirScripts, checks, score, warnings, untrackedHarness, contextHygiene, importBoundary };
 }
 
 /** Surface false-safety combinations (grounded in SKILL.md Red Flags). */
-function detectWarnings(checks) {
+function detectWarnings(checks, { importBoundary } = {}) {
   const byArea = new Map(checks.map((c) => [c.area, c.ok]));
   const ok = (area) => byArea.get(area) === true;
   const warnings = [];
@@ -313,6 +357,9 @@ function detectWarnings(checks) {
   }
   if (!ok("Single validation command") && (ok("Tests") || ok("CI"))) {
     warnings.push({ code: "no-single-command", message: "No single ci/validate command -- agents cannot prove the repo is healthy in one step." });
+  }
+  if (importBoundary?.hasEslint && !importBoundary.hasBoundaryRule) {
+    warnings.push({ code: "no-import-boundaries", message: "ESLint is configured without no-restricted-imports -- add layer/import boundary rules so agents cannot leak server/provider code into client UI." });
   }
   return warnings;
 }
@@ -2799,17 +2846,22 @@ Usage:
   npx vibe-coding-analytics scan [--cwd path]
   npx vibe-coding-analytics init [--cwd path] [--tools a,b,c|all] [--write]
   npx vibe-coding-analytics evolve [--cwd path] [--write] [--ci-failures]
+  npx vibe-coding-analytics telemetry [--days 7] [--cwd filter|--all] [--source auto|codex|claude] [--format json]
 
 Commands:
   scan       Audit the current project harness and print gaps (alias: analytics).
   init       Propose or write baseline AI coding harness files.
   evolve     Propose or write self-evolution loop files.
+  telemetry  Analyze local Codex / Claude Code session logs for token usage, polling waste, and >4KB tool outputs.
 
 Flags:
   --write         Create missing harness files instead of previewing them.
-  --cwd path      Operate on a different directory.
-  --format json   (analytics) Emit the report as JSON.
+  --cwd path      Operate on a different directory (or substring filter for telemetry).
+  --format json   (analytics/telemetry) Emit the report as JSON.
   --ci-failures   (evolve) Mine recent CI failures via \`gh\` and list the worst offenders.
+  --days n        (telemetry) Lookback window in days (default: 7).
+  --source name   (telemetry) Session source: auto, codex, or claude (default: auto).
+  --all           (telemetry) Include all repositories instead of filtering to the current folder name.
   --tools list    (init) Comma-separated AI tools to adapt for
                   (claude,cursor,kiro,copilot) or \`all\`. Default: only tools
                   already detected in the project.
@@ -2997,6 +3049,7 @@ const EVOLVE_PROMOTIONS = {
   "Failure observability": { promoteTo: "monitor / alert / health-check", action: "Add a monitor, alert, or health-check (script or CI cron) so critical-path failures surface instead of failing silently." },
   "Cross-session memory": { promoteTo: "ADR / decisions log", action: "Add docs/decisions/ ADRs or a .claude/memory log so decisions survive across sessions." },
   "Harness files committed": { promoteTo: "git-tracked harness files", action: "git add harness files that are gitignored or untracked so the next agent inherits them." },
+  "Context hygiene": { promoteTo: "TOC.md + .rgignore + monthly docs/archive/", action: "Keep AGENTS.md/CLAUDE.md <=250 lines, index >50KB docs with TOC.md, and archive old dated docs behind .rgignore." },
 };
 
 /** Map each missing analytics check to a concrete promotion target (the "evolve" half of analytics). */
