@@ -88,6 +88,7 @@ files.
 | `scan` | Audit the current project for AI coding readiness (`analytics` is an alias). |
 | `init` | Propose or create a minimum viable harness: `AGENTS.md`, `.ai/workflows`, `.ai/reviewers`, knowledge base, ADR decision log, CI, validator script, plus native adapters — only for the AI tools detected in the project (`--tools` to override). |
 | `evolve` | Propose or create self-evolution loop files for repeated improvements; also backfills hooks + deny list when missing. |
+| `telemetry` | Read-only analysis of local Codex (`~/.codex/state_5.sqlite` + rollouts) and Claude Code (`~/.claude/projects/**/*.jsonl`) sessions for token usage, polling/wait waste, >4KB tool outputs, and harness optimization recommendations. |
 
 ## Compatibility Model
 

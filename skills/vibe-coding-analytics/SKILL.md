@@ -86,6 +86,18 @@ Promotion rules:
 | Repeated user correction | AGENTS/CLAUDE/Cursor/Copilot rule plus a sensor when possible |
 | Repeated deployment check | post-deploy command or scheduled automation |
 | Repeated missing context | docs/knowledge-base entry |
+| High polling/wait overhead | no-polling rule + longer yield windows or event-driven waits |
+| Oversized (>4KB) verify/test logs | quiet-on-pass / failure-tail verification runner + `--affected` fast path |
+| Large (>50KB) docs or doc sprawl | `TOC.md` line-number index + monthly `docs/archive/` + `.rgignore` |
+| Layer/provider import leakage | ESLint `no-restricted-imports` architecture boundary rules |
+
+## Context Hygiene & Telemetry
+
+Static file checks alone miss runtime token waste and context rot. When auditing or evolving a mature repo:
+
+1. Run `vca telemetry` (read-only) to quantify per-session tokens, polling/wait loops, and >4KB tool outputs across local Codex / Claude Code sessions.
+2. Keep root `AGENTS.md` / `CLAUDE.md` concise (<=250 lines); move deep specs into linked docs indexed by `TOC.md`, archive dated process docs monthly under `docs/archive/`, and hide archives from routine `rg` via `.rgignore`.
+3. Prefer quiet-on-pass / failure-tail output for `verify` scripts, add an `--affected` fast path for local iteration (never downgrading final CI/stamp), and enforce import boundaries with zero-dependency ESLint `no-restricted-imports`.
 
 When paired with `/loop`, keep each pass small:
 
