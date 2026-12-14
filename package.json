@@ -13,6 +13,8 @@
     "scripts",
     "skills",
     "templates",
+    ".ai/workflows",
+    ".ai/reviewers",
     ".codex-plugin",
     "README.md",
     "LICENSE"
@@ -24,8 +26,9 @@
     "init": "node ./bin/vibe-coding-analytics.js init",
     "evolve": "node ./bin/vibe-coding-analytics.js evolve",
     "telemetry": "node ./bin/vibe-coding-analytics.js telemetry",
-    "lint": "node --check ./src/cli.js && node --check ./src/telemetry.js && node --check ./src/context-hygiene.js && node --check ./bin/vibe-coding-analytics.js && node --check ./scripts/validate-architecture.js && node --check ./test/cli.test.js && node --check ./test/telemetry.test.js && node --check ./test/context-hygiene.test.js",
+    "lint": "node --check src/context-hygiene.js && node --check src/telemetry.js && node --check test/context-hygiene.test.js && node --check test/telemetry.test.js && node --check src/cli.js && node --check src/audit.js && node --check src/claude.js && node --check src/hook-commands.js && node --check src/workspace.js && node --check bin/vibe-coding-analytics.js && node --check scripts/validate-architecture.js && node --check scripts/verify-fast.js && node --check scripts/validate-harness.js && node --check test/cli.test.js",
     "test": "node --test",
+    "verify:fast": "node scripts/verify-fast.js",
     "validate": "npm run lint && npm test && node ./scripts/validate-architecture.js",
     "ci": "npm run validate"
   },

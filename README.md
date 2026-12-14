@@ -90,6 +90,29 @@ files.
 | `evolve` | Propose or create self-evolution loop files for repeated improvements; also backfills hooks + deny list when missing. |
 | `telemetry` | Read-only analysis of local Codex (`~/.codex/state_5.sqlite` + rollouts) and Claude Code (`~/.claude/projects/**/*.jsonl`) sessions for token usage, polling/wait waste, >4KB tool outputs, and harness optimization recommendations. |
 
+### Focused audits
+
+Use `vca scan --format summary` for the score, applicable gaps and warning
+codes. Run `vca scan --area "Tests"` for one check and its action. Both
+perform the same read-only scan. `--format json` includes the entire file
+inventory and package scripts, so review it before sharing.
+
+For repeated questions about one revision, keep `vca scan --session` open.
+Send one line per request. Each reply is a single JSON line.
+
+```sh
+printf 'summary\nTests\nAgent hooks\n' | vca scan --session
+```
+
+The first request scans the working directory. Subsequent requests reuse that
+in-memory snapshot. Send `refresh` after edits to rescan and return the updated
+summary. Close stdin to exit. There is no disk cache or file watcher. Use a
+fresh scan or `refresh` before reporting verification results.
+
+For local development, `npm run verify:fast` runs structural checks for
+documentation-only edits. Code, templates, deletions, unknown scope and CI
+fall back to `npm run ci`. CI records the validated commit and tree.
+
 ## Compatibility Model
 
 `vca init --write` uses a multi-entry, single-source model:
@@ -198,6 +221,11 @@ for marketplace submission.
   or 5+ numbered `D…`/`ADR-…` decision entries backed by a promotion policy or
   cross-document references. Requiring evidence of active use prevents a stale
   ADR directory, changelog, or release notes from creating false confidence.
+  A third option is two
+  distinct existing records linked from `process-lessons.md`, `lessons-learned.md`
+  or `known-issues.md` under `docs/`. Link to test files or Markdown in
+  `tasks/`, `assessments/` or `postmortems/`. Links indicate traceability
+  only. A passing test or review still requires separate verification.
 - Failure observability: monitoring, alerting, or error counters so critical-path
   failures surface instead of failing silently
 - Deploy and post-deploy verification hooks

@@ -12,6 +12,8 @@ This repository packages a reusable vibe coding harness analyzer as:
 ## Commands
 
 - `npm run analytics` - audit the current repository
+- `npm run --silent scan -- --format summary` - inspect gaps before requesting details
+- `npm run verify:fast` - check docs or run full CI with compact success output
 - `npm run init` - preview baseline harness files
 - `npm run evolve` - preview self-evolution files
 - `npm test` - run Node tests

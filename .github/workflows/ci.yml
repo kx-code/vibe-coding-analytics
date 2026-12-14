@@ -17,3 +17,8 @@ jobs:
       - run: npm ci
       - run: npm run ci
       - run: npm pack --dry-run
+      - name: Record validated revision
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git diff --quiet HEAD --
+          git log -1 --format='Validated commit %H and tree %T' >> "$GITHUB_STEP_SUMMARY"

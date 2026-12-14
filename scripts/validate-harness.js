@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-import fs from "node:fs";
 
 const required = [
   "AGENTS.md",
@@ -24,15 +23,17 @@ const required = [
   ".claude/agents/harness-reviewer.md"
 ];
 
-const missing = required.filter((file) => !fs.existsSync(file));
-if (missing.length) {
-  console.error(`Missing harness files:\n${missing.map((file) => `- ${file}`).join("\n")}`);
-  process.exit(1);
-}
+import("node:fs").then(fs => {
+  const missing = required.filter(file => !fs.existsSync(file));
+  if (missing.length) {
+    console.error(`Missing harness files:\n${missing.map(file => `- ${file}`).join("\n")}`);
+    process.exitCode = 1;
+    return;
+  }
 
-const agents = fs.readFileSync("AGENTS.md", "utf8");
-if (!/npm run|pnpm run|yarn run|bun run|make /.test(agents)) {
-  console.warn("AGENTS.md does not name concrete validation commands yet.");
-}
-
-console.log("harness validation ok");
+  const agents = fs.readFileSync("AGENTS.md", "utf8");
+  if (!/npm run|pnpm run|yarn run|bun run|make /.test(agents)) {
+    console.warn("AGENTS.md does not name concrete validation commands yet.");
+  }
+  console.log("harness validation ok");
+});

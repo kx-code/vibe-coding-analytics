@@ -1,25 +1,24 @@
 Initialize a minimum viable AI coding harness for this repository.
 
 Run:
-
 ```bash
 npx vibe-coding-analytics init --write
 ```
 
-Then adapt generated files to the project, run available validation, and report remaining gaps.
+Review created files, adapt them to the project, then run available validation.
 
 Compatibility target:
-- Codex reads `AGENTS.md`.
-- Claude Code reads `CLAUDE.md`, `.claude/commands/`, and `.claude/settings*.json`.
-- Cursor reads `.cursor/rules/*.mdc`.
-- Kiro reads `.kiro/steering/*.md`.
-- GitHub Copilot reads `.github/copilot-instructions.md`.
+- Codex reads AGENTS.md.
+- Claude Code reads CLAUDE.md, .claude/commands/, and .claude/settings*.json.
+- Cursor reads .cursor/rules/*.mdc.
+- Kiro reads .kiro/steering/*.md.
+- GitHub Copilot reads .github/copilot-instructions.md.
 
 Initialization rule:
-- Treat `.ai/` as the portable source layer for reusable workflows and reviewer specs.
-- Keep `AGENTS.md` as the canonical durable-rule file.
-- Keep tool-native files as thin adapters that point to `AGENTS.md` and `.ai/`.
-- Do not assume `.ai/` is auto-discovered by AI CLIs or IDEs unless that tool explicitly supports it.
+- Treat .ai/ as the portable source layer for reusable workflows and reviewer specs.
+- Keep AGENTS.md as the canonical durable-rule file.
+- Keep tool-native files as thin adapters that point to AGENTS.md and .ai/.
+- Do not assume .ai/ is auto-discovered by AI CLIs or IDEs unless that tool explicitly supports it.
 
 Expected generic baseline:
 - AGENTS.md with project facts and commands
