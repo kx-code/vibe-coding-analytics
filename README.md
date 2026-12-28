@@ -7,13 +7,20 @@
 [![Node][node-img]][npm-link]
 [![GitHub stars][stars-img]][repo-link]
 
-> Initialize, audit, and evolve project harnesses for modern AI coding agents.
+Check whether an AI coding agent can find a project's rules, run its tests
+and verify a change. Use `scan` to inspect one repository or `portfolio` to
+compare projects and choose what to fix next.
 
-`vibe-coding-analytics` treats vibe coding as an engineering loop — clear
-instructions, scoped memory, repeatable checks, reviewer roles, reusable
-skills, and recurring improvement. It ships as a single npm package with a
-zero-config CLI and native adapters for Codex, Claude Code, Cursor, Kiro, and
-GitHub Copilot.
+**New in 0.7.0** · [Compare projects](#inspecting-a-portfolio), export a
+standalone HTML dashboard or [merge snapshots from two devices](#multiple-devices-and-t3-projects).
+Use `scan --format brief` to give an agent the score, missing checks and
+warning codes without sending the file inventory.
+
+Try a read-only audit from a project directory.
+
+```bash
+npx --yes vibe-coding-analytics@latest scan --format brief
+```
 
 ## ✨ Features
 
@@ -35,27 +42,24 @@ GitHub Copilot.
 
 ## 📦 Installation
 
-Run without installing:
+Use `npx` as shown above or install and update both CLI names globally.
 
 ```bash
-npx vibe-coding-analytics analytics
+npm install -g vibe-coding-analytics@latest
+vca --version
 ```
 
-Or install globally:
-
-```bash
-npm install -g vibe-coding-analytics
-```
-
-Requires Node.js `>= 18`.
+The CLI targets Node.js 18 and later. Use a current Node.js 22 or newer
+with `node:sqlite` for local Codex telemetry.
 
 ## 🚀 Usage
 
 ```bash
 # One-off, no install
-npx vibe-coding-analytics scan            # audit (alias: analytics)
-npx vibe-coding-analytics init --write    # scaffold missing harness files
-npx vibe-coding-analytics evolve --write  # evolve harness from recent fixes
+npx vibe-coding-analytics@latest scan                    # audit one repository
+npx vibe-coding-analytics@latest portfolio --cwd ../projects
+npx vibe-coding-analytics@latest init                    # preview missing files
+npx vibe-coding-analytics@latest evolve                  # preview improvements
 ```
 
 `vca` is also exposed as a CLI alias. With `npx`, use `--package` so npm
@@ -65,24 +69,18 @@ installs the `vibe-coding-analytics` package and then runs its `vca` binary:
 npx --package vibe-coding-analytics vca scan
 ```
 
-With a global install:
+After a global install, preview changes before writing files.
 
 ```bash
-vibe-coding-analytics scan
-vibe-coding-analytics init --write
-vibe-coding-analytics evolve --write
-
-# or the short alias
 vca scan
+vca init
 vca init --write
+vca evolve
 vca evolve --write
 ```
 
-Commands are read-only by default. Add `--write` to create missing harness
-files.
-
-> The npm package and CLI are the same package — there is no separate CLI
-> package to publish or install.
+`init` and `evolve` require `--write` to create files. Shell redirection
+such as `> report.html` creates or overwrites a file independently.
 
 ## Commands
 
@@ -96,10 +94,11 @@ files.
 
 ### Focused audits
 
-Use `vca scan --format summary` for the score, applicable gaps and warning
-codes. Run `vca scan --area "Tests"` for one check and its action. Both
-perform the same read-only scan. `--format json` includes the entire file
-inventory and package scripts, so review it before sharing.
+`vca scan --format brief` returns `score`, `missing` and `warnings` as JSON.
+Existing scripts can keep using `--format summary`, which calls the same
+list `gaps`. Run `vca scan --area "Tests"` for one check and its action.
+`--format json` includes the file inventory and package scripts, so review
+it before sharing.
 
 For repeated questions about one revision, keep `vca scan --session` open.
 Send one line per request. Each reply is a single JSON line.
@@ -119,122 +118,30 @@ fall back to `npm run ci`. CI records the validated commit and tree.
 
 ## Inspecting a portfolio
 
-From a checkout, replace `vca` with `node bin/vibe-coding-analytics.js`.
-Use a parent folder without its own project manifest for discovery.
+Run these commands from a private directory outside your repositories.
+Replace `../projects` with the parent folder of your checkouts. Discovery
+stops at the first project root on each branch. Use a
+[private list](#choosing-projects-and-importing-results) for nested projects
+or repositories in different locations.
 
 ```bash
 vca portfolio --cwd ../projects --depth 3
-vca portfolio --projects ../projects.local.json --format html > ../portfolio.html
-vca portfolio --projects ../projects.local.json --telemetry --days 7 --format brief
+vca portfolio --cwd ../projects --format html > portfolio.html
 vca scan --cwd ../projects/site --format brief
 ```
 
-### Multiple devices and T3 projects
+Open `portfolio.html` locally. A test or CI marker shows where to look.
+Run the corresponding check in the project to confirm it passes.
 
-For T3, list the projects in each linked environment. Collect all pages,
-exclude archived and deleted entries and the built-in scratch workspace,
-then use the resulting workspace roots in one private list per device.
-An unarchived project can be quiet. Report recent thread activity separately.
-Add explicit T3 worktree folders as aliases only for their owning project.
+**Privacy** · A standard portfolio scan reads local project files without
+running project code or reading session logs. Add `--telemetry` only when
+you want local usage aggregates. Keep reports private. Project labels,
+filenames and imported notes can identify your work. The separate
+`vca telemetry` detail view can include session IDs and titles.
 
-```bash
-# On each machine, using its own list and a unique output filename
-vca portfolio --projects ../active.local.json --telemetry --days 7 --format json > ../laptop.json
-# Once the resulting snapshots are together
-vca portfolio --report laptop=../laptop.json --report desktop=../desktop.json --format html > ../team.html
-```
+### Choosing projects and importing results
 
-Use one snapshot per device. Repeated `--report` merges only the saved
-data, without running checks or opening session logs. It uses device labels
-as filter groups. Same-named checkouts on different devices stay separate.
-Confirm repository identity before reporting unique product counts. Usage
-totals require the same UTC collection date, window length and available
-telemetry for every source report. Compare source timestamps and coverage.
-This merge runs locally. For an optional two-device refresh, use the exchange
-below with a trusted transport.
-
-### Refreshing two local dashboards
-
-Keep paired reports, catalogs, temporary requests and receipts outside
-version control. They can contain internal project names, usage totals and
-business metrics. The npm package lists individual public files. When
-adding a runtime file, update that list and inspect `npm pack --dry-run`.
-
-Use a separate, private output directory on each device. Give each machine
-its own approved project list with explicit names. The coordinator supplies
-an activity JSON object with UTC `capturedAt` (ISO with milliseconds), `days`
-set to 7, and `projects` rows containing `device`, `name`, `projectThreads`,
-`activeWithin7d` and `latest` (UTC or null for zero threads). Only matching
-names are inspected. New project names require local approval in that list.
-
-#### Optional T3 discovery
-
-For an automated refresh add `--discover` to **all three phases** below
-and omit `--projects`. Keep the exchange directory private. Each machine
-independently lists its own T3 projects, excluding the built-in scratch
-workspace, archived/deleted entries, and private system folders. A quiet
-project still belongs in the inventory. Use the same deterministic display
-names on both sides. Only scan a local workspace root returned by T3.
-
-* Start receives `{activity,localProjects}`. Each local entry has `id`,
-  `name`, `title` and an absolute `path`. Activity can include explicit
-  `deviceCounts` in coordinator/peer order, including zero, and positive
-  `repositoryGroup` numbers on rows sharing the same canonical repository
-  across the two devices. Never pair by title. Report each device's usage
-  separately. The exchange includes project and device labels, activity
-  timestamps, evidence filenames, usage totals and any imported goals,
-  run evidence and funnel fields. Review these fields before pairing.
-  The scheduled coordinator also supplies `peerInventory` using only each
-  remote registration's `id`, sorted `ids`, display `name` and canonical
-  `repo`. Only a capture-specific digest of this inventory enters the
-  request. The peer checks it against its fresh local list, rejecting a
-  replacement project even if the title and inventory count are unchanged.
-* Reply takes `{request,localProjects}`, using the compressed start result
-  as `request` and its **own** T3 inventory as `localProjects`. Finish takes
-  the receipt. Compression is for size only. Use an authenticated channel.
-* The local `projects.local.json` is reconciled by T3 ID. A legacy entry
-  without an ID is adopted only by unambiguous directory match. Moved roots
-  remain telemetry aliases when unclaimed. New projects infer their kind.
-  Removed rows stay in `projects.inactive.local.json` for restoration.
-  Both lists and the pending exchange contain private paths. Never send them.
-  Catalogs publish with the corresponding report. Manual edits made during
-  an exchange cause a retry instead of being overwritten.
-  Separate nested projects are scan boundaries. Archived descendants and
-  disputed aliases cannot contribute to a parent's session counts. Live
-  primary roots take precedence over saved historical aliases.
-* Staging and publishing share one local writer lock. A delayed request
-  cannot evict a newer one. Finishing an exchange consumes only the pending
-  request used to verify that receipt. After an interrupted exchange, start
-  a fresh collection on both devices.
-* The static mode below still rejects partial scans. A dynamic inventory
-  with explicit device counts keeps unavailable or partial projects marked
-  as such. Missing or inconsistent inventories still stop the exchange.
-
-```bash
-# Desktop, with fresh activity on stdin
-node scripts/sync-portfolio.js start --local desktop --peer laptop --dir ./private --projects ./desktop.local.json --write < activity.json > request.json
-# Laptop, with the request received through a private transport
-node scripts/sync-portfolio.js reply --local laptop --peer desktop --dir ./private --projects ./laptop.local.json --write < request.json > receipt.json
-# Desktop, with the receipt returned by the laptop
-node scripts/sync-portfolio.js finish --local desktop --peer laptop --dir ./private --write < receipt.json
-```
-
-The helper itself writes only with `--write`. Shell redirection creates files
-independently. Both collectors read local seven-day telemetry. Exchange only
-the request and receipt. They contain aggregate counts, evidence filenames,
-labels and imported goals, runs and funnels. Keep those fields free of
-private text. Never exchange the local catalog, logs, or session identifiers.
-Unchanged peer metadata is reused by checksum. A receipt binds the resulting
-JSON and HTML to one collection. Use a trusted transport for authentication.
-
-In static mode, unknown projects, incomplete scans, conflicting UTC dates, a missing peer
-or activity older than 30 minutes stop publication. Each device stages its
-files locally, with the HTML replaced last. If a receipt is lost, the laptop
-can be one refresh ahead. Retry the whole exchange. No project code, test
-suite or external analytics query runs during a refresh.
-
-`portfolio` never executes project code. It stops at the first repository or
-manifest in each branch. It skips nested worktree pointers, symlink entries,
+Discovery skips nested worktree pointers, symlink entries,
 hidden folders, dependencies and common build or archive folders. The default
 depth is 3 (0–8). Discovery considers at most 5,000 directories. Project
 inspection samples conventional source and check folders up to five levels
@@ -242,10 +149,11 @@ deep, capped at 600 directories per root. Large or malformed manifests and
 read failures can give partial results. A missing marker means unknown.
 Use `scan` for a deeper, single-repository harness review.
 
-A private JSON list may mix directories and objects. Relative paths and
-aliases resolve against the list file. Each path must have one owner. Keep
-the list and exported reports outside shared repos. A report includes
-project labels, evidence filenames and selected imported values.
+Save a list like this as `projects.local.json`. It may mix directories
+and objects. Relative paths and aliases resolve against the list file.
+Each path must have one owner. Keep the list and exported reports outside
+shared repositories. A report includes project labels, evidence filenames
+and selected imported values.
 
 ```json
 [
@@ -268,6 +176,12 @@ project labels, evidence filenames and selected imported values.
     }
   }
 ]
+```
+
+```bash
+vca portfolio --projects projects.local.json --format html > portfolio.html
+# Optional local session aggregates
+vca portfolio --projects projects.local.json --telemetry --days 7 --format brief
 ```
 
 - Only `path` is required. Set `kind` to `web`, `mobile`, `mixed`, `service`,
@@ -306,6 +220,130 @@ project labels, evidence filenames and selected imported values.
 
 When developing VCA itself, `npm run test:brief` uses Node's dot reporter
 for quick iteration. Keep `npm run ci` for final validation and full output.
+
+### Multiple devices and T3 projects
+
+For T3, list the projects in each linked environment. Collect all pages,
+exclude archived and deleted entries and the built-in scratch workspace,
+then save the workspace roots as `active.local.json` on each device using
+the [project list format](#choosing-projects-and-importing-results).
+An unarchived project can be quiet. Report recent thread activity separately.
+Add explicit T3 worktree folders as aliases only for their owning project.
+
+```bash
+# On the laptop
+vca portfolio --projects active.local.json --format json > laptop.json
+# On the desktop
+vca portfolio --projects active.local.json --format json > desktop.json
+# After transferring the two snapshots to one private directory
+vca portfolio --report laptop=laptop.json --report desktop=desktop.json --format html > team.html
+```
+
+Use one snapshot per device. Repeated `--report` merges only the saved
+data, without running checks or opening session logs. It uses device labels
+as filter groups. Same-named checkouts on different devices stay separate.
+Confirm repository identity before reporting unique product counts. To
+compare usage, add `--telemetry --days 7` to both collection commands. Usage
+totals require the same UTC collection date, window length and available
+telemetry for every source report. Compare source timestamps and coverage.
+This merge runs locally. For an optional two-device refresh, use the exchange
+below with a trusted transport.
+
+### Refreshing two local dashboards
+
+The optional sync helper processes requests and receipts. You supply the
+activity data, scheduling and authenticated file transfer. Installing the
+package does not connect devices or register a background job.
+
+Keep paired reports, catalogs, temporary requests and receipts outside
+version control. They can contain internal project names, usage totals and
+business metrics. The npm package lists individual public files. When
+adding a runtime file, update that list and inspect `npm pack --dry-run`.
+
+Use a separate, private output directory on each device. Give each machine
+its own approved project list with explicit names. The coordinator supplies
+an activity JSON object with UTC `capturedAt` (ISO with milliseconds), `days`
+set to 7, and `projects` rows containing `device`, `name`, `projectThreads`,
+`activeWithin7d` and `latest` (UTC or null for zero threads). Only matching
+names are inspected. New project names require local approval in that list.
+
+#### Optional T3 discovery
+
+For an automated refresh add `--discover` to **all three phases** below
+and omit `--projects`. Keep the exchange directory private. Each machine
+independently lists its own T3 projects, excluding the built-in scratch
+workspace, archived/deleted entries, and private system folders. A quiet
+project still belongs in the inventory. Use the same deterministic display
+names on both sides. Only scan a local workspace root returned by T3.
+
+* Start receives `{activity,localProjects}`. Each local entry has `id`,
+  `name`, `title` and an absolute `path`. Activity can include explicit
+  `deviceCounts` in coordinator/peer order, including zero, and positive
+  `repositoryGroup` numbers on rows sharing the same canonical repository
+  across the two devices. Never pair by title. Report each device's usage
+  separately. The exchange includes project and device labels, activity
+  timestamps, evidence filenames, usage totals and any imported goals,
+  run evidence and funnel fields. Review these fields before pairing.
+  To check peer identity, supply `peerInventory` with each remote entry's
+  `id`, `ids`, display `name` and canonical `repo`. If the peer supplies
+  `titles`, include them in the same order as `ids`. Only a digest of this
+  inventory enters the request. The peer checks it against its fresh local
+  list, rejecting a replacement project even if the title and inventory
+  count are unchanged.
+* Reply takes `{request,localProjects}`, using the compressed start result
+  as `request` and its **own** T3 inventory as `localProjects`. Finish takes
+  the receipt. Compression is for size only. Use an authenticated channel.
+* The local `projects.local.json` is reconciled by T3 ID. A legacy entry
+  without an ID is adopted only by unambiguous directory match. Moved roots
+  remain telemetry aliases when unclaimed. New projects infer their kind.
+  Removed rows stay in `projects.inactive.local.json` for restoration.
+  Both lists and the pending exchange contain private paths. Never send them.
+  Catalogs publish with the corresponding report. Manual edits made during
+  an exchange cause a retry instead of being overwritten.
+  Separate nested projects are scan boundaries. Archived descendants and
+  disputed aliases cannot contribute to a parent's session counts. Live
+  primary roots take precedence over saved historical aliases.
+* Staging and publishing share one local writer lock. A delayed request
+  cannot evict a newer one. Finishing an exchange consumes only the pending
+  request used to verify that receipt. After an interrupted exchange, start
+  a fresh collection on both devices.
+* The static mode below still rejects partial scans. A dynamic inventory
+  with explicit device counts keeps unavailable or partial projects marked
+  as such. Missing or inconsistent inventories still stop the exchange.
+
+#### Static exchange with a global npm install
+
+In Bash, prepare a private working directory on **each device** outside
+your checkouts. Run the setup lines in each shell. For a source checkout,
+set `sync_script` to the absolute path of `scripts/sync-portfolio.js`.
+
+```bash
+# Setup on both devices, from your private working directory
+umask 077
+mkdir -p ./private
+sync_script="$(npm root -g)/vibe-coding-analytics/scripts/sync-portfolio.js"
+
+# Desktop, with fresh activity on stdin
+node "$sync_script" start --local desktop --peer laptop --dir ./private --projects ./desktop.local.json --write < activity.json > request.json
+# Laptop, after receiving request.json
+node "$sync_script" reply --local laptop --peer desktop --dir ./private --projects ./laptop.local.json --write < request.json > receipt.json
+# Desktop, after receiving receipt.json
+node "$sync_script" finish --local desktop --peer laptop --dir ./private --write < receipt.json
+```
+
+The helper itself writes only with `--write`. Shell redirection creates files
+independently. Both collectors read local seven-day telemetry. Exchange only
+the request and receipt. They contain aggregate counts, evidence filenames,
+labels and imported goals, runs and funnels. Keep those fields free of
+private text. Never exchange the local catalog, logs, or session identifiers.
+Unchanged peer metadata is reused by checksum. A receipt binds the resulting
+JSON and HTML to one collection. Use a trusted transport for authentication.
+
+In static mode, unknown projects, incomplete scans, conflicting UTC dates, a missing peer
+or activity older than 30 minutes stop publication. Each device stages its
+files locally, with the HTML replaced last. If a receipt is lost, the laptop
+can be one refresh ahead. Retry the whole exchange. No project code, test
+suite or external analytics query runs during a refresh.
 
 ## Compatibility Model
 
@@ -474,11 +512,11 @@ Contributions are welcome! Please open an
 <!-- badge references -->
 [npm-version-img]: https://img.shields.io/npm/v/vibe-coding-analytics.svg
 [npm-downloads-img]: https://img.shields.io/npm/dm/vibe-coding-analytics.svg
-[ci-img]: https://github.com/kx-code/vibe-coding-analytics/actions/workflows/release.yml/badge.svg
+[ci-img]: https://github.com/kx-code/vibe-coding-analytics/actions/workflows/ci.yml/badge.svg
 [license-img]: https://img.shields.io/badge/license-MIT-blue.svg
 [node-img]: https://img.shields.io/node/v/vibe-coding-analytics.svg
 [stars-img]: https://img.shields.io/github/stars/kx-code/vibe-coding-analytics.svg
 [npm-link]: https://www.npmjs.com/package/vibe-coding-analytics
-[ci-link]: https://github.com/kx-code/vibe-coding-analytics/actions/workflows/release.yml
+[ci-link]: https://github.com/kx-code/vibe-coding-analytics/actions/workflows/ci.yml
 [license-link]: ./LICENSE
 [repo-link]: https://github.com/kx-code/vibe-coding-analytics
