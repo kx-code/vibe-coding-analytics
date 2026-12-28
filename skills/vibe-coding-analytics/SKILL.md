@@ -15,6 +15,11 @@ from durable rules. Never copy another project's business rules or secrets.
 
 ## Choose the requested operation
 
+- **Compare projects** with `vca portfolio --cwd <folder> --format brief`
+  or `--projects <private-list>`. Static signals need verification. Keep
+  project lists, snapshots, imported business metrics and reports private.
+  Only include `--telemetry` for an authorized review. Compare token totals
+  over the same time window and check coverage before drawing conclusions.
 - **Audit** with `vca scan --format summary` (`analytics` is an alias).
   Inspect a gap with `vca scan --area "Tests"`, substituting its exact name.
   For several checks, send one name per line to `vca scan --session`.
@@ -36,7 +41,7 @@ from durable rules. Never copy another project's business rules or secrets.
 ## Verify and report
 
 For mature repositories, check document size, TOC coverage and import
-boundaries. Use `vca telemetry` for local session metrics when relevant.
+boundaries. The detailed `vca telemetry` report can include session IDs and titles.
 Keep logs private. Address polling loops and oversized successful tool output.
 
 Use affected tests or `verify:fast` for quick feedback. Run full validation

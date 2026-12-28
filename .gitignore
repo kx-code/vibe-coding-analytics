@@ -10,3 +10,22 @@ coverage/
 # Local agent/tool working dirs (per-machine config, not project state)
 .claude/
 .serena/
+
+# Local portfolio data, machine-specific jobs and exchange scratch files
+*.local.json
+.pr-codex-state.json
+.vca-*.tmp
+.portfolio-write.lock
+sync-pending.json*
+t3-active.json
+portfolio.json
+portfolio.html
+sync-t3.js
+test-sync-t3.mjs
+/private/
+/paired/
+/manual/
+/request.json
+/receipt.json
+/activity.json
+/*.tgz

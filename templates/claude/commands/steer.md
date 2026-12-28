@@ -9,7 +9,7 @@ For the issue just fixed, run the steering loop:
    - a numbered rule (Rule N) in `CLAUDE.md` / `AGENTS.md`
    - a slash command or a specialist reviewer agent
 3. **Verify the sensor fires** — confirm it fails on the pre-fix code and passes after the fix.
-4. **Record it** — append a numbered rule and note which sensor now enforces it.
+4. **Record it** — keep only non-obvious decisions and link to the enforcing check.
 
 A rule without a sensor is documentation that decays; a sensor without a rule is silent enforcement. Add both when it matters.
 

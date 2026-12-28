@@ -24,6 +24,7 @@ export function sanitizeTitle(raw) {
 
 /** Parse a Codex rollout JSONL string for tool calls, polling loops, and >4KB outputs. */
 export function analyzeCodexRollout(text) {
+  let breakdown;
   const callNames = new Map();
   let toolCalls = 0;
   let pollingCalls = 0;
@@ -35,7 +36,16 @@ export function analyzeCodexRollout(text) {
     if (!line.trim()) continue;
     let obj;
     try { obj = JSON.parse(line); } catch { continue; }
-    if (obj.type !== "response_item" || !obj.payload) continue;
+    if (obj?.type === "event_msg" && obj.payload?.type === "token_count") {
+      // The snapshot is cumulative, and input already includes cache reads.
+      const u = obj.payload.info?.total_token_usage;
+      if (u && [u.input_tokens, u.cached_input_tokens, u.output_tokens].every(validCount)
+        && u.cached_input_tokens <= u.input_tokens) {
+        breakdown = { uncachedInput: u.input_tokens - u.cached_input_tokens,
+          cacheReads: u.cached_input_tokens, outputTokens: u.output_tokens };
+      }
+    }
+    if (obj?.type !== "response_item" || !obj.payload) continue;
     const { type, name, call_id: callId, arguments: args, input, output } = obj.payload;
     if (type === "function_call" || type === "custom_tool_call") {
       toolCalls += 1;
@@ -56,13 +66,17 @@ export function analyzeCodexRollout(text) {
       }
     }
   }
-  return { toolCalls, pollingCalls, oversizedCalls, oversizedBytes, oversizedByTool };
+  return { toolCalls, pollingCalls, oversizedCalls, oversizedBytes, oversizedByTool, breakdown };
+}
+
+function validCount(n) {
+  return Number.isSafeInteger(n) && n >= 0;
 }
 
 /** Parse a Claude Code session JSONL string for tokens, tool calls, polling, and >4KB outputs. */
-export function analyzeClaudeSession(text) {
+export function analyzeClaudeSession(text, { includeSubagents = false } = {}) {
   const callNames = new Map();
-  let tokens = 0;
+  const usageByMessage = new Map();
   let toolCalls = 0;
   let pollingCalls = 0;
   let oversizedCalls = 0;
@@ -74,12 +88,25 @@ export function analyzeClaudeSession(text) {
     if (!line.trim()) continue;
     let obj;
     try { obj = JSON.parse(line); } catch { continue; }
+    if (!obj || (!includeSubagents && obj.isSidechain)) continue;
     const usage = obj.message?.usage || obj.usage;
     if (usage && typeof usage === "object") {
-      tokens += (Number(usage.input_tokens) || 0)
+      const total = (Number(usage.input_tokens) || 0)
         + (Number(usage.output_tokens) || 0)
         + (Number(usage.cache_read_input_tokens) || 0)
         + (Number(usage.cache_creation_input_tokens) || 0);
+      // Claude can emit one record per content block with repeated usage.
+      const id = obj.message?.id;
+      if (Number.isSafeInteger(total) && total >= 0) {
+        const key = id || Symbol();
+        if (total >= (usageByMessage.get(key)?.total ?? 0)) {
+          // Claude reports cache reads and writes separately from input_tokens.
+          const writes = usage.cache_creation_input_tokens ?? 0;
+          const known = [usage.input_tokens, writes, usage.cache_read_input_tokens, usage.output_tokens].every(validCount);
+          usageByMessage.set(key, { total, known, uncachedInput: usage.input_tokens + writes,
+            cacheReads: usage.cache_read_input_tokens, outputTokens: usage.output_tokens });
+        }
+      }
     }
     const content = obj.message?.content;
     if (!firstUserText && obj.type === "user" && typeof content === "string") {
@@ -111,7 +138,16 @@ export function analyzeClaudeSession(text) {
       }
     }
   }
-  return { tokens, toolCalls, pollingCalls, oversizedCalls, oversizedBytes, oversizedByTool, title: firstUserText };
+  let tokens = 0;
+  const breakdown = { uncachedInput: 0, cacheReads: 0, outputTokens: 0 };
+  let complete = usageByMessage.size > 0;
+  for (const u of usageByMessage.values()) {
+    tokens += u.total;
+    if (!u.known) { complete = false; continue; }
+    for (const key of Object.keys(breakdown)) breakdown[key] += u[key];
+  }
+  return { tokens, toolCalls, pollingCalls, oversizedCalls, oversizedBytes, oversizedByTool,
+    title: firstUserText, breakdown: complete ? breakdown : undefined };
 }
 
 function walkJsonlFiles(dir, out = [], maxDepth = 4, depth = 0) {
@@ -152,31 +188,44 @@ export function buildTelemetryRecommendations(metrics) {
   return recs;
 }
 
-async function collectCodexTelemetry({ dbPath, cutoffSec, cwdFilter, includeSubagents }) {
-  if (!fs.existsSync(dbPath)) return { available: false, reason: `Codex database not found: ${dbPath}`, sessions: [] };
+export async function readCodexThreads({ dbPath, cutoffSec, nowSec, includeSubagents, details = false }) {
+  if (!fs.existsSync(dbPath)) return { reason: "Codex database not found." };
   let DatabaseSync;
   try {
     ({ DatabaseSync } = await import("node:sqlite"));
   } catch {
-    return { available: false, reason: "node:sqlite is unavailable (requires Node >= 22.5) for Codex SQLite telemetry.", sessions: [] };
+    return { reason: "node:sqlite is unavailable (requires Node >= 22.5) for Codex SQLite telemetry." };
   }
   const db = new DatabaseSync(dbPath, { readOnly: true });
   let rows;
   try {
     const cols = new Set(db.prepare("PRAGMA table_info(threads)").all().map((c) => c.name));
-    const subagentClause = (!includeSubagents && cols.has("agent_role"))
-      ? "AND (agent_role IS NULL OR agent_role = '')"
-      : "";
+    // Newer Codex databases leave agent_role NULL on default-role children.
+    const filters = [];
+    if (!includeSubagents) {
+      if (cols.has("agent_role")) filters.push("coalesce(agent_role, '') = ''");
+      if (cols.has("agent_path")) filters.push("coalesce(agent_path, '') NOT LIKE '/root/%'");
+      if (cols.has("source")) {
+        filters.push("coalesce(source, '') NOT LIKE '%\"subagent\"%'",
+          "lower(coalesce(source, '')) <> 'subagent'", "lower(coalesce(source, '')) NOT LIKE '%:subagent'");
+      }
+    }
     rows = db.prepare(`
-      SELECT id, rollout_path, tokens_used, cwd, created_at, title
+      SELECT ${details ? "id, title," : ""} rollout_path, tokens_used, cwd
       FROM threads
-      WHERE created_at >= ? ${subagentClause}
+      WHERE created_at BETWEEN ? AND ? ${filters.map((f) => `AND ${f}`).join(" ")}
       ORDER BY created_at DESC
-    `).all(cutoffSec);
+    `).all(cutoffSec, nowSec);
   } finally {
     db.close();
   }
 
+  return { rows };
+}
+
+async function collectCodexTelemetry({ dbPath, cutoffSec, nowSec, cwdFilter, includeSubagents }) {
+  const { rows, reason } = await readCodexThreads({ dbPath, cutoffSec, nowSec, includeSubagents, details: true });
+  if (!rows) return { available: false, reason, sessions: [] };
   const filterLower = cwdFilter ? cwdFilter.toLowerCase() : "";
   const matched = rows.filter((r) => !filterLower || stripWinPrefix(r.cwd).toLowerCase().includes(filterLower));
   const sessions = [];
@@ -196,7 +245,7 @@ async function collectCodexTelemetry({ dbPath, cutoffSec, cwdFilter, includeSuba
   return { available: true, sessions };
 }
 
-function collectClaudeTelemetry({ claudeDir, cutoffMs, cwdFilter }) {
+function collectClaudeTelemetry({ claudeDir, cutoffMs, nowMs, cwdFilter, includeSubagents }) {
   if (!fs.existsSync(claudeDir)) return { available: false, reason: `Claude projects dir not found: ${claudeDir}`, sessions: [] };
   const files = walkJsonlFiles(claudeDir);
   const filterLower = cwdFilter ? cwdFilter.toLowerCase() : "";
@@ -204,14 +253,16 @@ function collectClaudeTelemetry({ claudeDir, cutoffMs, cwdFilter }) {
   const filterBase = filterLower ? (filterLower.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "") : "";
   const sessions = [];
   for (const file of files) {
+    if (!includeSubagents && (path.basename(file).startsWith("agent-") || path.relative(claudeDir, file).split(path.sep).includes("subagents"))) continue;
     let stat;
     try { stat = fs.statSync(file); } catch { continue; }
-    if (stat.mtimeMs < cutoffMs) continue;
+    // NTFS writes can be several milliseconds ahead of Date.now().
+    if (stat.mtimeMs < cutoffMs || stat.mtimeMs > nowMs + 1000) continue;
     const lowerFile = file.toLowerCase();
     if (filterLower && !lowerFile.includes(filterLower) && (!filterEncoded || !lowerFile.includes(filterEncoded)) && (!filterBase || !lowerFile.includes(filterBase))) continue;
     let text;
     try { text = fs.readFileSync(file, "utf8"); } catch { continue; }
-    const stats = analyzeClaudeSession(text);
+    const stats = analyzeClaudeSession(text, { includeSubagents });
     sessions.push({
       source: "claude",
       id: path.basename(file, ".jsonl"),
@@ -250,12 +301,12 @@ export async function collectTelemetry({
   const allSessions = [];
 
   if (source === "auto" || source === "codex") {
-    const res = await collectCodexTelemetry({ dbPath, cutoffSec, cwdFilter, includeSubagents });
+    const res = await collectCodexTelemetry({ dbPath, cutoffSec, nowSec: Math.floor(nowMs / 1000), cwdFilter, includeSubagents });
     if (res.available) { sourcesUsed.push("codex"); allSessions.push(...res.sessions); }
     else if (res.reason) notes.push(res.reason);
   }
   if (source === "auto" || source === "claude") {
-    const res = collectClaudeTelemetry({ claudeDir, cutoffMs, cwdFilter });
+    const res = collectClaudeTelemetry({ claudeDir, cutoffMs, nowMs, cwdFilter, includeSubagents });
     if (res.available) { sourcesUsed.push("claude"); allSessions.push(...res.sessions); }
     else if (res.reason) notes.push(res.reason);
   }

@@ -14,6 +14,12 @@ export async function runCli(argv) {
   }
 
   const command = argv[0] === "scan" ? "analytics" : argv[0];
+  if (argv.includes("--help")) return printHelp();
+  if (command === "portfolio") {
+    const { runPortfolio } = await import("./portfolio.js");
+    console.log(await runPortfolio(argv.slice(1)));
+    return;
+  }
   const options = parseOptions(argv.slice(1));
   if (!["analytics", "init", "evolve", "telemetry"].includes(command)) return printHelp();
   const cwd = path.resolve(options.cwd || process.cwd());
@@ -49,6 +55,9 @@ export async function runCli(argv) {
       console.log(JSON.stringify(check));
     } else if (options.format === "json") {
       console.log(JSON.stringify({ ...report, files: [...report.files] }, null, 2));
+    } else if (options.format === "brief") {
+      const { score, gaps: missing, warnings } = summary(report);
+      console.log(JSON.stringify({ score, missing, warnings }));
     } else if (options.format === "summary") {
       console.log(JSON.stringify(summary(report)));
     } else {
@@ -151,6 +160,8 @@ Usage:
   npx vibe-coding-analytics scan [--cwd path]
   npx vibe-coding-analytics init [--cwd path] [--tools a,b,c|all] [--write]
   npx vibe-coding-analytics evolve [--cwd path] [--write] [--ci-failures]
+  npx vibe-coding-analytics portfolio [--cwd path | --projects list.json] [--telemetry --days 7] [--format text|brief|json|html]
+  npx vibe-coding-analytics portfolio --report device=file.json [--report other=file.json]
   npx vibe-coding-analytics telemetry [--days 7] [--cwd filter|--all] [--source auto|codex|claude] [--format json]
 
 Commands:
@@ -163,6 +174,7 @@ Flags:
   --write         Create missing harness files instead of previewing them.
   --cwd path      Operate on a different directory (or substring filter for telemetry).
   --format json   (analytics/telemetry) Emit the report as JSON.
+  --format brief  (scan) Emit score, missing area names and warning codes as JSON.
   --format summary (scan) Emit score, gap names and warning codes as JSON.
   --area "Tests"  (scan) Emit one check with its recommended action as JSON.
   --session       (scan) Read summary, area names or refresh from stdin, one per line.
